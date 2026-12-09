@@ -1,0 +1,1 @@
+"""Wedge — deterministic, playable, measurable terminal game of the wedge."""
