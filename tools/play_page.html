@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wedge - play one seat</title>
+<style>
+  :root {
+    --bg: #0e1116; --card: #161b22; --line: #2a303b; --ink: #d7dde6;
+    --dim: #8a94a3; --acc: #4f9cf9; --bad: #e5534b; --good: #57ab5a;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--ink);
+         font: 15px/1.45 system-ui, sans-serif; margin: 0; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 20px; font-size: 13.5px; }
+  .card { background: var(--card); border: 1px solid var(--line);
+          border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
+             color: var(--dim); margin: 0 0 12px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px; }
+  .grid label { display: flex; flex-direction: column; gap: 4px;
+                font-size: 12px; color: var(--dim); }
+  input, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+                  border-radius: 6px; padding: 6px 8px; font-size: 14px; width: 130px; }
+  input[type=checkbox] { width: auto; }
+  .chk { flex-direction: row !important; align-items: center; gap: 8px !important; }
+  button { background: var(--acc); border: none; color: #fff; font-weight: 600;
+           border-radius: 6px; padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  button:hover { filter: brightness(1.1); }
+  button.ghost { background: transparent; border: 1px solid var(--line);
+                color: var(--dim); font-weight: 400; }
+  button.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row label { display: flex; align-items: center; gap: 8px; color: var(--dim);
+               font-size: 13px; }
+  #offerInfo { white-space: pre-line; font-size: 14px; margin-bottom: 12px; }
+  #offerInfo .big { color: var(--acc); font-size: 16px; }
+  #log { font: 12.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap;
+         max-height: 420px; overflow-y: auto; background: var(--bg);
+         border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  #log .head { color: var(--acc); margin-top: 6px; }
+  #log .end { color: var(--good); font-weight: 700; }
+  #log .bad { color: var(--bad); font-weight: 700; }
+  #note { color: var(--bad); font-size: 13px; min-height: 18px; margin: 6px 0; }
+  #finalText { white-space: pre-wrap; font: 13.5px/1.5 ui-monospace, Consolas, monospace;
+               margin: 0 0 10px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Wedge</h1>
+  <p class="sub">One offer stream, two seats. When both accept: higher cash takes the
+     job, then the higher quote, then fewer jobs taken. Your quote does not change what
+     a job pays - it only breaks cash ties. Breach the buffer 3 ticks running and the
+     seat is ruined. Scam and ghost jobs are in the draw; each seat sees estimates only.
+     The mistral opponent prices its jobs through Mistral Large 4 (vibe CLI) and needs
+     about 20 seconds per tick.</p>
+
+  <div class="card" id="setup">
+    <h2>New game</h2>
+    <div class="grid">
+      <label>seed (r = random) <input id="seed" value="7"></label>
+      <label>skin <select id="skin">
+        <option>goods</option><option>services</option>
+        <option>formalities</option><option>brokerage</option></select></label>
+      <label>opponent <select id="opp">
+        <option>heuristic</option><option>heuristic-cash</option>
+        <option>grok-v1</option><option selected>grok-v2</option>
+        <option>mistral</option></select></label>
+      <label>ticks <input id="ticks" value="60"></label>
+      <label>cash hole <input id="dev" value="0"></label>
+      <label class="chk">extensions <input id="ext" type="checkbox"></label>
+    </div>
+    <button id="start">Start</button>
+    <button id="random" class="ghost">Random seed</button>
+  </div>
+
+  <div class="card" id="offer" hidden>
+    <h2 id="offerHead">offer</h2>
+    <div id="offerInfo"></div>
+    <div class="row">
+      <label>your quote <input id="quote" type="number" step="0.01" min="0"></label>
+      <button id="accept">Accept</button>
+      <button id="walk" class="ghost">Walk</button>
+      <button id="quit" class="danger">Abandon game</button>
+    </div>
+  </div>
+
+  <div class="card" id="final" hidden>
+    <h2>Final</h2>
+    <div id="finalText"></div>
+    <button id="again">Play again</button>
+  </div>
+
+  <div class="card">
+    <h2>Log</h2>
+    <div id="log"></div>
+  </div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let seq = 0, busy = false;
+
+function note(text) { $("note").textContent = text || ""; }
+function fmt(x) { return Number(x).toFixed(2); }
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return [r.status, await r.json().catch(() => ({}))];
+}
+
+function addLines(events) {
+  const log = $("log");
+  for (const ev of events) {
+    const d = document.createElement("div");
+    d.textContent = ev[1];
+    if (ev[1].startsWith("t ")) d.className = "head";
+    else if (ev[1].startsWith("--")) d.className = "end";
+    else if (/ruined/.test(ev[1])) d.className = "bad";
+    log.appendChild(d);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderOffer(o) {
+  const card = $("offer");
+  if (!o) { card.hidden = true; return; }
+  card.hidden = false;
+  $("offerHead").textContent =
+    `t ${o.t} \u00b7 job ${o.job_id} \u00b7 ${o.skin}` +
+    (o.extension ? ` (${o.extension})` : "");
+  const gates = Object.entries(o.gates)
+    .map(([k, v]) => `${k} ${v ? "open" : "locked"}`).join(" \u00b7 ") || "none";
+  $("offerInfo").textContent =
+    `scope ~${fmt(o.scope_est)} \u00b1${fmt(o.scope_unc)} \u00b7 trust ${fmt(o.trust)}\n` +
+    `your cash ${fmt(o.cash)} \u00b7 buffer ${fmt(o.buffer)} \u00b7 pending ${o.pending}\n` +
+    `floor ${fmt(o.floor)} \u00b7 ceiling ${fmt(o.ceiling)} \u00b7 gates ${gates}`;
+  if ($("quote").dataset.job !== String(o.job_id)) {
+    $("quote").value = o.suggest;
+    $("quote").dataset.job = String(o.job_id);
+  }
+}
+
+function renderDone(lines) {
+  if (!lines) return;
+  $("offer").hidden = true;
+  $("finalText").textContent = lines.join("\n");
+  $("final").hidden = false;
+}
+
+async function poll() {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await fetch("/state?after=" + seq);
+    const st = await r.json();
+    if (st.reset) { seq = 0; $("log").innerHTML = ""; $("final").hidden = true; note(""); }
+    if (st.seq >= seq) seq = st.seq;
+    addLines(st.events || []);
+    renderOffer(st.offer);
+    renderDone(st.done);
+  } catch (e) { /* server restarting */ }
+  busy = false;
+}
+
+async function act(cmd, quote) {
+  const [code, body] = await post("/action", { cmd, quote });
+  if (code !== 200) note(body.error || "not now");
+  else note("");
+  poll();
+}
+
+$("accept").onclick = () => {
+  const q = parseFloat($("quote").value);
+  if (!isFinite(q) || q < 0) { note("quote must be zero or more"); return; }
+  act("a", q);
+};
+$("walk").onclick = () => act("w");
+$("quit").onclick = () => act("q");
+
+async function start() {
+  const [code, body] = await post("/start", {
+    seed: $("seed").value.trim() || "7",
+    skin: $("skin").value,
+    opp: $("opp").value,
+    ticks: $("ticks").value || "60",
+    dev: $("dev").value || "0",
+    ext: $("ext").checked,
+  });
+  if (code !== 200) { note(body.error || "could not start"); return; }
+  seq = 0;
+  $("log").innerHTML = "";
+  $("final").hidden = true;
+  note("");
+  poll();
+}
+$("start").onclick = start;
+$("random").onclick = () => { $("seed").value = "r"; start(); };
+$("again").onclick = () => { $("final").hidden = true; window.scrollTo(0, 0); };
+
+setInterval(poll, 700);
+poll();
+</script>
+</main>
+</body>
+</html>

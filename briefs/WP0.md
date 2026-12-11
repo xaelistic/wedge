@@ -7,4 +7,4 @@
 - **Acceptance (test ids):** `test_determinism`, `test_shield`, `test_ruin`, `test_perf`, `test_firewall_observation_fields` — all green 2026-12-09 (Python 3.10.11, stdlib unittest). Re-frozen numbers in `BASELINE.md`; original sandbox numbers superseded with PRINCIPAL approval.
 - **Budget:** flat-rate Qwen session only; zero LLM calls in the artifact; no metered APIs
 - **Repo/branch:** `C:\Users\xaeli\Documents\GitHub\DEV\WEDGE` (own git root; no remote) · branch `wp0/contract-freeze`
-- **Status:** DONE locally — awaiting (1) PRINCIPAL sign-off of the re-freeze, (2) RED-TEAM adversarial test pass, (3) INTEGRATOR (Hermes) suite run if routed. M0 reached on sign-off.
+- **Status:** RED-TEAM optimize applied 2026-12-09 (see `briefs/redteam-2026-12-09.md` and the optimize section of `BASELINE.md`). Contracts hash unchanged. Acceptance is the 6-test suite, not the first re-freeze table. Still awaiting PRINCIPAL eye on the new hash, and an INTEGRATOR suite run if routed.

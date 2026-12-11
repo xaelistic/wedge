@@ -17,7 +17,9 @@ from .base import (
     BaseAgent,
     make_action,
 )
+from .counterfactual import CounterfactualAgent
 from .heuristic import HeuristicAgent
+from .heuristic_cash import HeuristicCash
 from .llm import LLMAdapter, build_prompt
 
 __all__ = [
@@ -33,6 +35,8 @@ __all__ = [
     "make_action",
     "BaseAgent",
     "HeuristicAgent",
+    "HeuristicCash",
+    "CounterfactualAgent",
     "LLMAdapter",
     "build_prompt",
 ]
